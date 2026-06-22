@@ -1,0 +1,17 @@
+(* Source files for the sml-csp library, in dependency order.
+   The vendored sml-async (result, scheduler, future, async) comes first;
+   our own csp sources follow. Flat file list so it works with MLton directly
+   and with tools/polybuild for Poly/ML. *)
+
+$(SML_LIB)/basis/basis.mlb
+
+../lib/github.com/sjqtentacles/sml-async/result.sml
+../lib/github.com/sjqtentacles/sml-async/scheduler.sig
+../lib/github.com/sjqtentacles/sml-async/scheduler.sml
+../lib/github.com/sjqtentacles/sml-async/future.sig
+../lib/github.com/sjqtentacles/sml-async/future.sml
+../lib/github.com/sjqtentacles/sml-async/async.sig
+../lib/github.com/sjqtentacles/sml-async/async.sml
+
+csp.sig
+csp.sml

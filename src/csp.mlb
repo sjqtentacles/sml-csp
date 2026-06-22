@@ -1,0 +1,5 @@
+(* sml-csp: public library basis (vendored sml-async + the csp sources). *)
+
+$(SML_LIB)/basis/basis.mlb
+
+sources.mlb
