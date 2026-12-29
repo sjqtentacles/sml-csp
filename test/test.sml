@@ -285,6 +285,19 @@ struct
       val () = checkBool "fanOut fails"
                  (true, closedOutput (fn (i, out) => C.fanOut i [out]))
 
+      val sched = Scheduler.new ()
+      val inp = C.channel sched 1
+      val shut = C.channel sched 0
+      val other : int C.chan = C.channel sched 0
+      val () = ignore (C.trySend inp 1)
+      val () = C.close shut
+      val f = A.start sched (C.fanOut inp [shut, other])
+      val waiting = A.start sched (C.recv other)
+      val () = Scheduler.run sched
+      val () = checkBool "fanOut fails on one closed output" (true, isError C.Closed f)
+      val () = checkBool "a receiver on another output is woken"
+                 (true, isError C.Closed waiting)
+
       (* ---------- a cancelled scope stays cancelled ---------- *)
       val () = section "use of a cancelled scope"
       val sc = C.scope (Scheduler.new ())

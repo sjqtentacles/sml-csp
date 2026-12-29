@@ -84,7 +84,8 @@ sig
   val fanIn  : 'a chan list -> 'a chan -> unit Async.async
   (* fanOut inp outs : distribute values from `inp` round-robin across `outs`,
      finishing (and closing every output) once `inp` is closed and drained.
-     Fails with `Closed` if the output whose turn it is has been closed. *)
+     If the output whose turn it is has been closed, closes the others too and
+     fails with `Closed`. *)
   val fanOut : 'a chan -> 'a chan list -> unit Async.async
 
   (* --- structured concurrency / cancellation scopes --- *)

@@ -260,9 +260,13 @@ struct
           val v = Vector.fromList outs
           val n = Vector.length v
           fun loop i =
-            next inp >>= (fn SOME x => send (Vector.sub (v, i mod n)) x
+            next inp >>= (fn SOME x => deliver (Vector.sub (v, i mod n)) x
                                          >>= (fn () => loop (i + 1))
                            | NONE => (List.app close outs; A.return ()))
+          (* No more values will come once a send fails, so close the other
+             outputs too: their receivers would wait for ever. *)
+          and deliver out x =
+            A.recover (send out x) (fn e => (List.app close outs; A.fail e))
         in loop 0 end
 
   (* ---- structured concurrency ---- *)
