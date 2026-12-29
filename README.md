@@ -136,20 +136,22 @@ examples/
   demo.sml   rendezvous / fanOut / select walkthrough
 test/
   harness.sml  shared assertion harness
-  test.sml     golden interleaving / channel / select / scope vectors (28 checks)
+  test.sml     golden interleaving / channel / select / scope vectors (55 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-28 deterministic checks: buffered `trySend`/`tryRecv` capacity behaviour; a
+55 deterministic checks: buffered `trySend`/`tryRecv` capacity behaviour; a
 virtual-time golden interleaving `[1,2,3,4]` from two paced producers over an
 unbuffered channel; blocking `send`/`recv` rendezvous; `select` on a
 synchronously-ready branch and on one that becomes ready later; round-robin
 `fanOut` (golden `[1,3,5]`/`[2,4]`); `fanIn` merge; `close` semantics
-(error-on-empty, drain-then-error for buffers); and a cancellation scope that
-closes its channel and unwinds a blocked `recv`. `make all-tests` verifies
+(error-on-empty, drain-then-error for buffers); a cancellation scope that
+closes its channel and unwinds a blocked `recv`; `select` committing to exactly
+one branch (send branches, raising wrappers, closed channels); operations that
+act only when run; and `fanIn`/`fanOut` failing on a closed output. `make all-tests` verifies
 identical output under both compilers.
 
 ## License

@@ -72,16 +72,19 @@ sig
   (* select evts : commit to the first event able to proceed (events are tried
      in list order for a synchronously-ready one; otherwise the first to become
      ready wins). The losing events are abandoned. Fails with `Closed` if a
-     chosen channel is closed; raises `Empty` on an empty list. *)
+     chosen channel is closed, with the exception if the winner's `f` or `g`
+     raises, and with `Empty` on an empty list. *)
   val select : 'b event list -> 'b Async.async
 
   (* --- combinators --- *)
 
   (* fanIn ins out : forward every value from any input channel to `out`,
-     finishing (and closing `out`) once all inputs are closed and drained. *)
+     finishing (and closing `out`) once all inputs are closed and drained.
+     Fails with `Closed` if `out` is closed while values remain to forward. *)
   val fanIn  : 'a chan list -> 'a chan -> unit Async.async
   (* fanOut inp outs : distribute values from `inp` round-robin across `outs`,
-     finishing (and closing every output) once `inp` is closed and drained. *)
+     finishing (and closing every output) once `inp` is closed and drained.
+     Fails with `Closed` if the output whose turn it is has been closed. *)
   val fanOut : 'a chan -> 'a chan list -> unit Async.async
 
   (* --- structured concurrency / cancellation scopes --- *)
@@ -93,9 +96,11 @@ sig
      blocked tasks with `Closed`) and sets its cancelled flag. *)
   val scope        : Scheduler.t -> scope
   val scopeSched   : scope -> Scheduler.t
-  (* A channel owned by the scope: it is closed automatically on cancel. *)
+  (* A channel owned by the scope: it is closed automatically on cancel, and
+     is already closed if the scope has been cancelled. *)
   val scopeChannel : scope -> int -> 'a chan
-  (* Start a child task on the scope's scheduler. *)
+  (* Start a child task on the scope's scheduler. Does nothing once the scope
+     has been cancelled. *)
   val fork         : scope -> unit Async.async -> unit
   (* Drive the scope's scheduler until all ready work and timers are done. *)
   val runScope     : scope -> unit
