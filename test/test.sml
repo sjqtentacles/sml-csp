@@ -178,6 +178,137 @@ struct
       val () = checkBool "scope cancelled flag" (true, C.cancelled sc)
       val () = checkStringList "cancel closes channel, recv unwinds"
                  (["cancelled"], List.rev (!clog))
+
+      (* ---------- select: only the winning branch has an effect ---------- *)
+      val () = section "select commits to exactly one branch"
+      fun isError ex fut =
+        case Future.peek fut of
+          SOME (R.Error e) => exnMessage e = exnMessage ex
+        | _ => false
+      fun isOk v fut =
+        case Future.peek fut of SOME (R.Ok w) => v = w | _ => false
+      val sched = Scheduler.new ()
+      val a = C.channel sched 0
+      val b = C.channel sched 0
+      val f = A.start sched (C.select [C.recvEvt a (fn x => x),
+                                       C.sendEvt b 5 (fn () => ~1)])
+      val () = checkBool "recv branch wins" (true, C.trySend a 1)
+      val () = checkBool "losing send delivers nothing" (true, C.tryRecv b = NONE)
+      val () = Scheduler.run sched
+      val () = checkBool "select yields recv branch" (true, isOk 1 f)
+      val sched = Scheduler.new ()
+      val a = C.channel sched 0
+      val b = C.channel sched 1
+      val () = ignore (C.trySend b 7)
+      val _ = A.start sched (C.select [C.recvEvt a (fn x => x),
+                                       C.sendEvt b 5 (fn () => ~1)])
+      val g = A.start sched (C.send b 6)
+      val () = ignore (C.trySend a 1)
+      val () = checkBool "buffer drains 7" (true, C.tryRecv b = SOME 7)
+      val () = checkBool "stale sender skipped, next one pulled in"
+                 (true, C.tryRecv b = SOME 6)
+      val () = Scheduler.run sched
+      val () = checkBool "live sender unblocked" (true, isOk () g)
+      val () = checkBool "nothing left" (true, C.tryRecv b = NONE)
+      val sched = Scheduler.new ()
+      val b = C.channel sched 0
+      val f = A.start sched (C.select [C.sendEvt b 5 (fn () => ~1)])
+      val () = checkBool "winning send delivers" (true, C.tryRecv b = SOME 5)
+      val () = Scheduler.run sched
+      val () = checkBool "winning send yields g ()" (true, isOk ~1 f)
+
+      (* ---------- operations act when run, not when built ---------- *)
+      val () = section "operations are recipes"
+      val sched = Scheduler.new ()
+      val ch = C.channel sched 1
+      val later = A.andThen (A.sleep 5) (C.send ch 1)
+      val () = checkBool "unstarted send has no effect" (true, C.tryRecv ch = NONE)
+      val _ = A.start sched later
+      val () = checkBool "started send waits for t=5" (true, C.tryRecv ch = NONE)
+      val () = Scheduler.run sched
+      val () = checkBool "send happens once run" (true, C.tryRecv ch = SOME 1)
+      val () = ignore (C.trySend ch 2)
+      val _ = C.recv ch
+      val () = checkBool "unstarted recv takes nothing" (true, C.tryRecv ch = SOME 2)
+      val () = ignore (C.trySend ch 3)
+      val _ = C.select [C.recvEvt ch (fn x => x)]
+      val () = checkBool "unstarted select takes nothing" (true, C.tryRecv ch = SOME 3)
+      val _ = C.fanIn [] ch
+      val () = checkBool "unstarted fanIn [] does not close"
+                 (false, C.isClosed ch)
+
+      (* ---------- failures inside select ---------- *)
+      val () = section "select failures"
+      val boom = Fail "boom"
+      (* a select may fail, but building or starting it must not raise *)
+      fun startSel sched evts =
+        A.start sched (C.select evts) handle e => Future.resolved sched ~99
+      val sched = Scheduler.new ()
+      val ch : int C.chan = C.channel sched 0
+      val f = startSel sched [C.recvEvt ch (fn _ => raise boom)]
+      val () = checkBool "raising recv wrapper: sender unaffected"
+                 (true, C.trySend ch 1 handle Fail _ => false)
+      val () = Scheduler.run sched
+      val () = checkBool "raising recv wrapper fails select" (true, isError boom f)
+      val f = startSel sched [C.sendEvt ch 3 (fn () => raise boom)]
+      val () = checkBool "raising send wrapper: receiver unaffected"
+                 (true, C.tryRecv ch = SOME 3 handle Fail _ => false)
+      val () = Scheduler.run sched
+      val () = checkBool "raising send wrapper fails select" (true, isError boom f)
+      val ch = C.channel sched 1
+      val f = startSel sched [C.sendEvt ch 4 (fn () => raise boom)]
+      val () = Scheduler.run sched
+      val () = checkBool "raising wrapper, ready send" (true, isError boom f)
+      val f = startSel sched [C.recvEvt ch (fn _ => raise boom)]
+      val () = Scheduler.run sched
+      val () = checkBool "raising wrapper, ready recv" (true, isError boom f)
+      val () = C.close ch
+      val f = startSel sched [C.recvEvt ch (fn x => x)]
+      val () = Scheduler.run sched
+      val () = checkBool "recvEvt on closed channel fails the async"
+                 (true, isError C.Closed f)
+
+      (* ---------- fanIn / fanOut report a closed output ---------- *)
+      val () = section "fan-in / fan-out with a closed output"
+      fun closedOutput start =
+        let
+          val sched = Scheduler.new ()
+          val inp = C.channel sched 2
+          val out = C.channel sched 1
+          val () = List.app (fn v => ignore (C.trySend inp v)) [1,2]
+          val () = C.close out
+          val f = A.start sched (start (inp, out))
+          val () = Scheduler.run sched
+        in isError C.Closed f end
+      val () = checkBool "fanIn fails"
+                 (true, closedOutput (fn (i, out) => C.fanIn [i] out))
+      val () = checkBool "fanOut fails"
+                 (true, closedOutput (fn (i, out) => C.fanOut i [out]))
+
+      val sched = Scheduler.new ()
+      val inp = C.channel sched 1
+      val shut = C.channel sched 0
+      val other : int C.chan = C.channel sched 0
+      val () = ignore (C.trySend inp 1)
+      val () = C.close shut
+      val f = A.start sched (C.fanOut inp [shut, other])
+      val waiting = A.start sched (C.recv other)
+      val () = Scheduler.run sched
+      val () = checkBool "fanOut fails on one closed output" (true, isError C.Closed f)
+      val () = checkBool "a receiver on another output is woken"
+                 (true, isError C.Closed waiting)
+
+      (* ---------- a cancelled scope stays cancelled ---------- *)
+      val () = section "use of a cancelled scope"
+      val sc = C.scope (Scheduler.new ())
+      val () = C.cancel sc
+      val ch = C.scopeChannel sc 1
+      val () = checkBool "channel is born closed" (true, C.isClosed ch)
+      val () = checkRaises "trySend raises" (fn () => C.trySend ch 1)
+      val ran = ref false
+      val () = C.fork sc (A.delay (fn () => ran := true))
+      val () = C.runScope sc
+      val () = checkBool "fork does not start the task" (false, !ran)
     in () end
 
   fun run () = (reset (); runAll (); Harness.run ())
